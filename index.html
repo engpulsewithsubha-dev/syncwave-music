@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SyncWave — Music Together</title>
+<style>
+:root{--bg:#090b18;--panel:#14182b;--muted:#a6acc7;--pink:#ff4fa3;--cyan:#62e8ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(circle at 15% 5%,#392052 0,transparent 32%),radial-gradient(circle at 90% 80%,#103d55 0,transparent 35%),var(--bg);display:grid;place-items:center;padding:20px}
+main{width:min(560px,100%)}.brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,var(--pink),#7b5cff);display:grid;place-items:center;font-size:24px;box-shadow:0 8px 30px #ff4fa344}.brand h1{font-size:22px;margin:0}.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.card{background:#14182bdc;border:1px solid #ffffff16;border-radius:24px;padding:22px;box-shadow:0 20px 70px #0007;backdrop-filter:blur(16px);margin-bottom:14px}
+h2{font-size:17px;margin:0 0 14px}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:120px}
+input,button{font:inherit;border-radius:13px;padding:13px 14px;border:1px solid #ffffff20}input{background:#0c1020;color:white;width:100%;min-width:0}button{cursor:pointer;color:white;background:#262c49;font-weight:650}button.primary{background:linear-gradient(100deg,#ff4f9f,#8a5cff);border:0}button:disabled{opacity:.45;cursor:not-allowed}
+.roomline{display:flex;align-items:center;justify-content:space-between;gap:10px}.roomcode{font-size:27px;font-weight:800;letter-spacing:5px;color:var(--cyan)}.pill{font-size:12px;color:#b9f7e0;background:#1b4b40;padding:7px 10px;border-radius:30px;white-space:nowrap}
+.art{width:150px;height:150px;margin:6px auto 18px;border-radius:34px;background:linear-gradient(145deg,#ff4fa3,#5b5bdb 60%,#43d5d8);display:grid;place-items:center;font-size:66px;box-shadow:0 15px 45px #9a4dba55}.song{text-align:center;font-size:19px;font-weight:750;overflow-wrap:anywhere}.hint{text-align:center;color:var(--muted);font-size:12px;margin-top:5px}
+audio{width:100%;margin-top:15px;height:38px;accent-color:var(--pink)}.controls{display:flex;gap:10px;margin-top:12px}.controls button{flex:1}.small{font-size:12px;color:var(--muted);line-height:1.5}.status{min-height:20px;color:#a8f0df;font-size:13px;margin-top:10px}.warn{color:#ffd49b}.hide{display:none}.foot{text-align:center;color:#7e86a8;font-size:11px;line-height:1.5;margin-top:15px}label.file{display:block;text-align:center;background:#202744;border:1px dashed #68739e;border-radius:13px;padding:13px;cursor:pointer}label.file input{display:none}
+</style>
+</head>
+<body><main>
+<header class="brand"><div class="logo">♫</div><div><h1>SyncWave</h1><div class="sub">One song. Every phone. Together.</div></div></header>
+<section class="card">
+<h2>🎧 Create or join a room</h2>
+<div class="row"><button class="primary" id="create">Create room</button><input id="roomInput" maxlength="6" placeholder="Enter room code" autocapitalize="characters"><button id="join">Join</button></div>
+<div id="roomArea" class="hide" style="margin-top:18px"><div class="roomline"><div><div class="small">ROOM CODE</div><div class="roomcode" id="roomCode">------</div></div><div class="pill" id="memberCount">● Connected</div></div><div class="small" style="margin-top:8px">Share this code with friends so they can join from their phones.</div></div>
+<div class="status" id="roomStatus"></div>
+</section>
+<section class="card">
+<div class="art">♫</div><div class="song" id="songName">No song selected</div><div class="hint" id="songHint">The host can choose a song from their phone.</div>
+<div style="margin-top:18px"><label class="file">＋ Choose MP3 / audio file<input id="songFile" type="file" accept="audio/*"></label></div>
+<audio id="player" controls preload="metadata"></audio>
+<div class="controls"><button id="play" class="primary" disabled>▶ Play for everyone</button><button id="pause" disabled>Ⅱ Pause</button></div>
+<div class="status" id="musicStatus"></div>
+</section>
+<section class="card small">
+<strong style="color:white">How it works</strong><br>
+1. Create a room and share its six-character code.<br>
+2. The host selects an audio file. It is uploaded to the shared room.<br>
+3. Everyone hears the same track; host play/pause/seek updates are synchronized.<br><br>
+<strong style="color:white">Setup needed once:</strong> This page needs your own free Firebase project (Realtime Database, Authentication and Storage) and a hosted website URL. Add your Firebase web config in the script below before publishing. Firebase Storage may require a billing-enabled project depending on current Firebase policy.
+</section>
+<div class="foot">Keep each phone’s volume at a comfortable level. Bluetooth and network delays can cause small differences between speakers.</div>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getDatabase, ref, set, update, onValue, onDisconnect, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+
+// 1) Replace these example values with the Web App config from Firebase Console.
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId: "YOUR_PROJECT",
+  storageBucket: "YOUR_PROJECT.firebasestorage.app",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId: "PASTE_APP_ID"
+};
+const configured = !firebaseConfig.apiKey.startsWith("PASTE_") && !firebaseConfig.projectId.startsWith("YOUR_");
+const $ = id => document.getElementById(id);
+const player=$("player"); let db,storage,uid,room="",isHost=false,appReady=false,lastAppliedVersion=0,ignoreEvents=false,remoteUrl="";
+const say=(id,msg,cls="")=>{$(id).textContent=msg;$(id).className="status "+cls};
+const makeCode=()=>Math.random().toString(36).slice(2,8).toUpperCase();
+function showRoom(){ $("roomArea").classList.remove("hide");$("roomCode").textContent=room;$("memberCount").textContent="● Room active"; }
+async function init(){
+ if(!configured){say("roomStatus","Firebase setup is required before rooms can connect.","warn");$("create").disabled=$("join").disabled=true;return;}
+ try{const app=initializeApp(firebaseConfig);const auth=getAuth(app);db=getDatabase(app);storage=getStorage(app);const cred=await signInAnonymously(auth);uid=cred.user.uid;appReady=true;say("roomStatus","Ready. Create a room or join with a code.");}
+ catch(e){say("roomStatus","Connection error: "+e.message,"warn");}
+}
+async function enter(code,host){
+ if(!appReady)return;room=code.toUpperCase();isHost=host;showRoom();
+ const roomRef=ref(db,"rooms/"+room);
+ if(host) await set(roomRef,{createdAt:serverTimestamp(),host:uid,track:null,state:{playing:false,position:0,updatedAt:Date.now(),by:uid}});
+ const memberRef=ref(db,`rooms/${room}/members/${uid}`);
+ await set(memberRef,{joinedAt:serverTimestamp()});onDisconnect(memberRef).remove();
+ onValue(ref(db,`rooms/${room}`),snap=>{
+   if(!snap.exists()){say("roomStatus","Room not found or closed.","warn");return;}
+   const data=snap.val();$("memberCount").textContent="● "+Object.keys(data.members||{}).length+" phone(s)";
+   if(data.track?.url && data.track.url!==remoteUrl){remoteUrl=data.track.url;player.src=remoteUrl;$("songName").textContent=data.track.name||"Shared song";$("songHint").textContent="Shared in room "+room;say("musicStatus","Song ready on this phone.");}
+   const s=data.state;if(!s||!data.track)return;
+   const version=s.updatedAt||0;if(version===lastAppliedVersion)return;lastAppliedVersion=version;
+   const target=Math.max(0,(s.position||0)+(s.playing?(Date.now()-version)/1000:0));
+   ignoreEvents=true;
+   if(Math.abs((player.currentTime||0)-target)>1.2)player.currentTime=target;
+   if(s.playing){player.play().catch(()=>say("musicStatus","Tap Play once on this phone to allow audio playback.","warn"));}
+   else player.pause();
+   setTimeout(()=>ignoreEvents=false,350);
+ });
+ say("roomStatus",host?"Room created. You are the host.":"Joined room "+room+".");
+}
+$("create").onclick=()=>enter(makeCode(),true);
+$("join").onclick=()=>{const c=$("roomInput").value.trim();if(c.length<4){say("roomStatus","Enter the room code first.","warn");return;}enter(c,false);};
+$("songFile").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ if(!room){say("musicStatus","Create a room first, then choose your song.","warn");return;}
+ if(!isHost){say("musicStatus","Only the host can upload the room song.","warn");return;}
+ try{say("musicStatus","Uploading song…");const path=`rooms/${room}/${Date.now()}_${file.name.replace(/[^\w.-]/g,"_")}`;const r=storageRef(storage,path);await uploadBytes(r,file);const url=await getDownloadURL(r);await update(ref(db,"rooms/"+room),{track:{url,name:file.name}});remoteUrl=url;player.src=url;$("songName").textContent=file.name;$("songHint").textContent="Shared with everyone in room "+room;say("musicStatus","Upload complete. Other phones can now play it.");}
+ catch(err){say("musicStatus","Upload failed: "+err.message,"warn");}
+};
+async function publish(playing){if(!room||!isHost||!remoteUrl)return;say("musicStatus",playing?"Syncing play…":"Syncing pause…");await update(ref(db,`rooms/${room}/state`),{playing,position:player.currentTime||0,updatedAt:Date.now(),by:uid});}
+$("play").onclick=()=>{if(!room||!isHost){say("musicStatus","Only the host controls synchronized playback.","warn");return;}player.play().then(()=>publish(true)).catch(()=>say("musicStatus","Could not play this audio file.","warn"));};
+$("pause").onclick=()=>{if(!room||!isHost)return;player.pause();publish(false);};
+player.onloadedmetadata=()=>{$("play").disabled=!room||!isHost;$("pause").disabled=!room||!isHost;};
+player.onseeked=()=>{if(room&&isHost&&!ignoreEvents&&remoteUrl)publish(!player.paused);};
+player.onplay=()=>{if(room&&isHost&&!ignoreEvents&&remoteUrl)publish(true);};
+player.onpause=()=>{if(room&&isHost&&!ignoreEvents&&remoteUrl)publish(false);};
+init();
+</script></body></html>
